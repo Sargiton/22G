@@ -76,6 +76,27 @@ async function waitForStableQr(qrPath, timeoutMs = 90000, pollMs = 500, minMtime
   });
 }
 
+async function sendQrAny(bot, chatId, qrPath, caption) {
+  try {
+    await bot.sendPhoto(chatId, { source: fs.createReadStream(qrPath) }, { caption });
+    return true;
+  } catch (e1) {
+    try {
+      const buf = readQrBufferSafe(qrPath);
+      if (buf) {
+        await bot.sendPhoto(chatId, buf, { caption });
+        return true;
+      }
+    } catch {}
+    try {
+      await bot.sendDocument(chatId, { source: fs.createReadStream(qrPath), filename: `qr_${Date.now()}.png` }, { caption });
+      return true;
+    } catch (e3) {
+      return false;
+    }
+  }
+}
+
 // Получить QR-код (показывает текущий, предупреждает если старый)
 bot.onText(/\/get_qr/, async (msg) => {
   if (!onlyOwner(msg)) return;
@@ -85,15 +106,8 @@ bot.onText(/\/get_qr/, async (msg) => {
   if (buf) {
     const ageSec = mtime ? Math.round((Date.now() - mtime) / 1000) : null;
     const caption = ageSec != null ? `QR (возраст ~${ageSec} сек)` : 'QR';
-    try {
-      await bot.sendPhoto(msg.chat.id, { source: fs.createReadStream(qrPath) }, { caption: caption + (ageSec > 90 ? ' — возможно устарел, используйте /new_qr' : '') });
-    } catch (e) {
-      try {
-        await bot.sendDocument(msg.chat.id, { source: fs.createReadStream(qrPath), filename: `qr_${Date.now()}.png` }, { caption });
-      } catch (e2) {
-        bot.sendMessage(msg.chat.id, 'Ошибка отправки QR: ' + (e2?.message || e?.message || 'unknown'));
-      }
-    }
+    const ok = await sendQrAny(bot, msg.chat.id, qrPath, caption + (ageSec > 90 ? ' — возможно устарел, используйте /new_qr' : ''));
+    if (!ok) bot.sendMessage(msg.chat.id, 'Ошибка отправки QR.');
   } else {
     bot.sendMessage(msg.chat.id, 'QR ещё не готов. Используйте /new_qr для генерации свежего.');
   }
@@ -108,17 +122,11 @@ bot.onText(/\/new_qr/, async (msg) => {
   bot.sendMessage(msg.chat.id, 'Перезапускаю WhatsApp-бота и жду новый QR...');
   exec(`pm2 restart ${WHATSAPP_PM2_NAME}`, async (err, stdout, stderr) => {
     if (err) return bot.sendMessage(msg.chat.id, 'Ошибка перезапуска: ' + stderr);
-    const buf = await waitForStableQr(qrPath, 120000, 500, before);
+    let buf = await waitForStableQr(qrPath, 120000, 500, before);
+    if (!buf) buf = readQrBufferSafe(qrPath); // Fallback: возьмём, что есть
     if (buf) {
-      try {
-        await bot.sendPhoto(msg.chat.id, { source: fs.createReadStream(qrPath) }, { caption: 'Свежий QR' });
-      } catch (e) {
-        try {
-          await bot.sendDocument(msg.chat.id, { source: fs.createReadStream(qrPath), filename: `qr_${Date.now()}.png` }, { caption: 'Свежий QR' });
-        } catch (e2) {
-          bot.sendMessage(msg.chat.id, 'Ошибка отправки QR: ' + (e2?.message || e?.message || 'unknown'));
-        }
-      }
+      const ok = await sendQrAny(bot, msg.chat.id, qrPath, 'Свежий QR');
+      if (!ok) bot.sendMessage(msg.chat.id, 'Ошибка отправки QR.');
     } else {
       bot.sendMessage(msg.chat.id, 'Не удалось получить свежий QR за 120 сек. Проверьте логи WA-бота.');
     }
@@ -215,17 +223,11 @@ bot.onText(/\/full_reset/, async (msg) => {
   exec(`pm2 restart ${WHATSAPP_PM2_NAME}`, async (err, stdout, stderr) => {
     if (err) return bot.sendMessage(msg.chat.id, 'Ошибка при перезапуске WhatsApp-бота: ' + stderr);
     const before = Date.now();
-    const buf = await waitForStableQr(qrPath, 120000, 500, before);
+    let buf = await waitForStableQr(qrPath, 120000, 500, before);
+    if (!buf) buf = readQrBufferSafe(qrPath); // Fallback: возьмём, что есть
     if (buf) {
-      try {
-        await bot.sendPhoto(msg.chat.id, { source: fs.createReadStream(qrPath) }, { caption: 'Свежий QR' });
-      } catch (e) {
-        try {
-          await bot.sendDocument(msg.chat.id, { source: fs.createReadStream(qrPath), filename: `qr_${Date.now()}.png` }, { caption: 'Свежий QR' });
-        } catch (e2) {
-          bot.sendMessage(msg.chat.id, 'Ошибка отправки QR: ' + (e2?.message || e?.message || 'unknown'));
-        }
-      }
+      const ok = await sendQrAny(bot, msg.chat.id, qrPath, 'Свежий QR');
+      if (!ok) bot.sendMessage(msg.chat.id, 'Ошибка отправки QR.');
     } else {
       bot.sendMessage(msg.chat.id, 'Не удалось получить QR за 120 сек. Проверьте логи WhatsApp-бота.');
     }
