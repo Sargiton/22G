@@ -22,9 +22,18 @@ bot.onText(/\/get_qr/, (msg) => {
   if (!onlyOwner(msg)) return;
   const qrPath = path.join(__dirname, 'qr.png');
   if (fs.existsSync(qrPath)) {
-    bot.sendPhoto(msg.chat.id, fs.createReadStream(qrPath));
+    try {
+      const stats = fs.statSync(qrPath);
+      const ageMs = Date.now() - stats.mtimeMs;
+      const fresh = ageMs < 90 * 1000; // новее 90 секунд
+      const buffer = fs.readFileSync(qrPath);
+      const file = { filename: `qr_${Date.now()}.png`, content: buffer };
+      bot.sendPhoto(msg.chat.id, file, { caption: fresh ? 'Свежий QR' : 'QR возможно устаревший (старше 90 сек). Для нового используйте /full_reset' });
+    } catch (e) {
+      bot.sendMessage(msg.chat.id, 'Ошибка чтения QR: ' + e.message);
+    }
   } else {
-    bot.sendMessage(msg.chat.id, 'Файл qr.png не найден.');
+    bot.sendMessage(msg.chat.id, 'Файл qr.png не найден. Сгенерируйте QR в WhatsApp-боте.');
   }
 });
 
@@ -113,16 +122,29 @@ bot.onText(/\/full_reset/, async (msg) => {
   } else {
     bot.sendMessage(msg.chat.id, 'Папка LynxSession не найдена. Перезапускаю WhatsApp-бота...');
   }
+  const qrPath = path.join(__dirname, 'qr.png');
+  const beforeMtime = fs.existsSync(qrPath) ? fs.statSync(qrPath).mtimeMs : 0;
   exec(`pm2 restart ${WHATSAPP_PM2_NAME}`, (err, stdout, stderr) => {
     if (err) return bot.sendMessage(msg.chat.id, 'Ошибка при перезапуске WhatsApp-бота: ' + stderr);
-    setTimeout(() => {
-      const qrPath = path.join(__dirname, 'qr.png');
-      if (fs.existsSync(qrPath)) {
-        bot.sendPhoto(msg.chat.id, fs.createReadStream(qrPath));
-      } else {
-        bot.sendMessage(msg.chat.id, 'Файл qr.png не найден. Сначала сгенерируйте QR-код.');
+    // Ждём появления нового QR: опрашиваем файл до 60 секунд
+    const started = Date.now();
+    const interval = setInterval(() => {
+      try {
+        if (fs.existsSync(qrPath)) {
+          const s = fs.statSync(qrPath);
+          if (s.mtimeMs > beforeMtime && (Date.now() - s.mtimeMs) < 120 * 1000) {
+            const buffer = fs.readFileSync(qrPath);
+            clearInterval(interval);
+            const file = { filename: `qr_${Date.now()}.png`, content: buffer };
+            return bot.sendPhoto(msg.chat.id, file, { caption: 'Свежий QR' });
+          }
+        }
+      } catch {}
+      if (Date.now() - started > 60 * 1000) {
+        clearInterval(interval);
+        bot.sendMessage(msg.chat.id, 'Не удалось получить свежий QR за 60 сек. Убедитесь, что бот печатает QR в консоли.');
       }
-    }, 5000);
+    }, 1500);
   });
 });
 
