@@ -85,7 +85,15 @@ bot.onText(/\/get_qr/, async (msg) => {
   if (buf) {
     const ageSec = mtime ? Math.round((Date.now() - mtime) / 1000) : null;
     const caption = ageSec != null ? `QR (возраст ~${ageSec} сек)` : 'QR';
-    bot.sendPhoto(msg.chat.id, buf, { caption: caption + (ageSec > 90 ? ' — возможно устарел, используйте /new_qr' : '') });
+    try {
+      await bot.sendPhoto(msg.chat.id, { source: fs.createReadStream(qrPath) }, { caption: caption + (ageSec > 90 ? ' — возможно устарел, используйте /new_qr' : '') });
+    } catch (e) {
+      try {
+        await bot.sendDocument(msg.chat.id, { source: fs.createReadStream(qrPath), filename: `qr_${Date.now()}.png` }, { caption });
+      } catch (e2) {
+        bot.sendMessage(msg.chat.id, 'Ошибка отправки QR: ' + (e2?.message || e?.message || 'unknown'));
+      }
+    }
   } else {
     bot.sendMessage(msg.chat.id, 'QR ещё не готов. Используйте /new_qr для генерации свежего.');
   }
@@ -101,8 +109,19 @@ bot.onText(/\/new_qr/, async (msg) => {
   exec(`pm2 restart ${WHATSAPP_PM2_NAME}`, async (err, stdout, stderr) => {
     if (err) return bot.sendMessage(msg.chat.id, 'Ошибка перезапуска: ' + stderr);
     const buf = await waitForStableQr(qrPath, 120000, 500, before);
-    if (buf) return bot.sendPhoto(msg.chat.id, buf, { caption: 'Свежий QR' });
-    bot.sendMessage(msg.chat.id, 'Не удалось получить свежий QR за 120 сек. Проверьте логи WA-бота.');
+    if (buf) {
+      try {
+        await bot.sendPhoto(msg.chat.id, { source: fs.createReadStream(qrPath) }, { caption: 'Свежий QR' });
+      } catch (e) {
+        try {
+          await bot.sendDocument(msg.chat.id, { source: fs.createReadStream(qrPath), filename: `qr_${Date.now()}.png` }, { caption: 'Свежий QR' });
+        } catch (e2) {
+          bot.sendMessage(msg.chat.id, 'Ошибка отправки QR: ' + (e2?.message || e?.message || 'unknown'));
+        }
+      }
+    } else {
+      bot.sendMessage(msg.chat.id, 'Не удалось получить свежий QR за 120 сек. Проверьте логи WA-бота.');
+    }
   });
 });
 
@@ -198,7 +217,15 @@ bot.onText(/\/full_reset/, async (msg) => {
     const before = Date.now();
     const buf = await waitForStableQr(qrPath, 120000, 500, before);
     if (buf) {
-      bot.sendPhoto(msg.chat.id, buf, { caption: 'Свежий QR' });
+      try {
+        await bot.sendPhoto(msg.chat.id, { source: fs.createReadStream(qrPath) }, { caption: 'Свежий QR' });
+      } catch (e) {
+        try {
+          await bot.sendDocument(msg.chat.id, { source: fs.createReadStream(qrPath), filename: `qr_${Date.now()}.png` }, { caption: 'Свежий QR' });
+        } catch (e2) {
+          bot.sendMessage(msg.chat.id, 'Ошибка отправки QR: ' + (e2?.message || e?.message || 'unknown'));
+        }
+      }
     } else {
       bot.sendMessage(msg.chat.id, 'Не удалось получить QR за 120 сек. Проверьте логи WhatsApp-бота.');
     }
