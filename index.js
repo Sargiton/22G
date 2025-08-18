@@ -68,6 +68,11 @@ global.opts = new Object(yargs(process.argv.slice(2)).exitProcess(false).parse()
 const prefixChars = (opts['prefix'] || '*/!.#$%+£¢€¥^°=¶∆×÷π√✓©®&@').replace(/[|\\{}()[\]^$+*?.\-]/g, '\\$&');
 global.prefix = new RegExp(`^[${prefixChars}]`);
 
+// Fallback: если языковой модуль не загружен, не падаем
+if (!global.lenguajeGB) {
+  global.lenguajeGB = new Proxy({}, { get: () => () => '' });
+}
+
 //news
 const databasePath = path.join(__dirname, 'database');
 if (!fs.existsSync(databasePath)) {
