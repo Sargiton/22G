@@ -402,7 +402,15 @@ global.timestamp.connect = new Date
 if (global.db.data == null) loadDatabase()
 if (update.qr != 0 && update.qr != undefined || methodCodeQR) {
 if (opcion == '1' || methodCodeQR) {
-console.log(chalk.bold.yellow(lenguajeGB['smsCodigoQR']()))}
+console.log(chalk.bold.yellow(lenguajeGB['smsCodigoQR']()))
+// Сохраняем QR-код в файл для Telegram бота
+import('qrcode').then(QRCode => {
+  QRCode.toFile('qr.png', update.qr, function (err) {
+    if (err) console.error('Ошибка сохранения QR:', err);
+    else console.log('QR-код сохранён в qr.png');
+  });
+}).catch(err => console.error('Ошибка импорта qrcode:', err));
+}
 }
 if (connection == 'open') {
 console.log(chalk.bold.greenBright(lenguajeGB['smsConexion']()))
