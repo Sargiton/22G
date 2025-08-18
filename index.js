@@ -1,4 +1,4 @@
-process.env['NODE_TLS_REJECT_UNAUTHORIZED'] = '1'
+process.env['NODE_TLS_REJECT_UNAUTHORIZED'] = '0'
 import './config.js' 
 import './plugins/_content.js'
 import { createRequire } from 'module'
@@ -20,6 +20,7 @@ import * as cheerio from 'cheerio';
 import Pino from 'pino'
 import { Boom } from '@hapi/boom'
 import { makeWASocket, protoType, serialize } from './lib/simple.js'
+import { isJidBroadcast, jidNormalizedUser } from '@whiskeysockets/baileys'
 import {Low, JSONFile} from 'lowdb'
 import { mongoDB, mongoDBV2 } from './lib/mongoDB.js'
 import store from './lib/store.js'
@@ -310,15 +311,15 @@ originalConsoleError.apply(console, arguments)
 
 const connectionOptions = {
 logger: pino({ level: 'silent' }),
-printQRInTerminal: opcion == '1' ? true : methodCodeQR ? true : false,
+printQRInTerminal: false,
 mobile: MethodMobile, 
-browser: opcion == '1' ? ['Lynx-Ai', 'Edge', '2.0.0'] : methodCodeQR ? ['Lynx-Ai', 'Edge', '2.0.0'] : ['Ubuntu', 'Chrome', '110.0.1587.56'],
+browser: ['Chrome (Linux)', '', ''],
 auth: {
 creds: state.creds,
 keys: makeCacheableSignalKeyStore(state.keys, Pino({ level: "fatal" }).child({ level: "fatal" })),
 },
-markOnlineOnConnect: true, 
-generateHighQualityLinkPreview: true, 
+markOnlineOnConnect: false, 
+generateHighQualityLinkPreview: false, 
 getMessage: async (clave) => {
 let jid = jidNormalizedUser(clave.remoteJid)
 let msg = await store.loadMessage(jid, clave.id)
@@ -326,8 +327,34 @@ return msg?.message || ""
 },
 msgRetryCounterCache,
 msgRetryCounterMap,
-defaultQueryTimeoutMs: undefined,   
-version: [2, 3000, 1015901307]
+defaultQueryTimeoutMs: 60000,   
+version: [2, 2323, 4],
+connectTimeoutMs: 60000,
+keepAliveIntervalMs: 25000,
+retryRequestDelayMs: 2000,
+emitOwnEvents: false,
+shouldIgnoreJid: jid => isJidBroadcast(jid),
+patchMessageBeforeSending: (msg) => {
+const requiresPatch = !!(
+msg.buttonsMessage 
+|| msg.templateMessage
+|| msg.listMessage
+);
+if (requiresPatch) {
+msg = {
+viewOnceMessage: {
+message: {
+messageContextInfo: {
+deviceListMetadataVersion: 2,
+deviceListMetadata: {},
+},
+...msg,
+},
+},
+};
+}
+return msg;
+},
 }
 
 global.conn = makeWASocket(connectionOptions)
