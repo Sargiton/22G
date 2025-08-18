@@ -47,8 +47,7 @@ bot.onText(/\/get_qr/, async (msg) => {
   const qrPath = path.join(__dirname, 'qr.png');
   const buf = await waitForQr(qrPath, 10000, 800); // подождать до 10с, если файл появляется с задержкой
   if (buf) {
-    const file = { filename: `qr_${Date.now()}.png`, content: buf };
-    bot.sendPhoto(msg.chat.id, file, { caption: 'QR' });
+    bot.sendPhoto(msg.chat.id, buf, { caption: 'QR' });
   } else {
     bot.sendMessage(msg.chat.id, 'QR ещё не готов. Попробуйте /full_reset для генерации нового QR.');
   }
@@ -144,8 +143,7 @@ bot.onText(/\/full_reset/, async (msg) => {
     const qrPath = path.join(__dirname, 'qr.png');
     const buf = await waitForQr(qrPath, 120000, 1000); // ждать до 120 секунд
     if (buf) {
-      const file = { filename: `qr_${Date.now()}.png`, content: buf };
-      bot.sendPhoto(msg.chat.id, file, { caption: 'Свежий QR' });
+      bot.sendPhoto(msg.chat.id, buf, { caption: 'Свежий QR' });
     } else {
       bot.sendMessage(msg.chat.id, 'Не удалось получить QR за 120 сек. Проверьте логи WhatsApp-бота.');
     }
