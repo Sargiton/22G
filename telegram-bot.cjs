@@ -53,6 +53,29 @@ async function waitForQr(qrPath, timeoutMs = 90000, pollMs = 1000, minMtimeMs = 
   });
 }
 
+async function waitForStableQr(qrPath, timeoutMs = 90000, pollMs = 500, minMtimeMs = 0) {
+  const start = Date.now();
+  return new Promise((resolve) => {
+    let lastSize = -1;
+    const tick = () => {
+      try {
+        if (fs.existsSync(qrPath)) {
+          const st = fs.statSync(qrPath);
+          if (st.mtimeMs > minMtimeMs && st.size > 0) {
+            if (lastSize === st.size) {
+              return resolve(fs.readFileSync(qrPath));
+            }
+            lastSize = st.size;
+          }
+        }
+      } catch {}
+      if (Date.now() - start >= timeoutMs) return resolve(null);
+      setTimeout(tick, pollMs);
+    };
+    tick();
+  });
+}
+
 // Получить QR-код (показывает текущий, предупреждает если старый)
 bot.onText(/\/get_qr/, async (msg) => {
   if (!onlyOwner(msg)) return;
@@ -68,15 +91,16 @@ bot.onText(/\/get_qr/, async (msg) => {
   }
 });
 
-// Сгенерировать свежий QR: перезапуск WA и ожидание нового файла
+// Сгенерировать свежий QR: перезапуск WA и ожидание нового и стабильного файла
 bot.onText(/\/new_qr/, async (msg) => {
   if (!onlyOwner(msg)) return;
   const qrPath = path.join(__dirname, 'qr.png');
   const before = getMtimeMs(qrPath);
+  try { if (fs.existsSync(qrPath)) fs.unlinkSync(qrPath); } catch {}
   bot.sendMessage(msg.chat.id, 'Перезапускаю WhatsApp-бота и жду новый QR...');
   exec(`pm2 restart ${WHATSAPP_PM2_NAME}`, async (err, stdout, stderr) => {
     if (err) return bot.sendMessage(msg.chat.id, 'Ошибка перезапуска: ' + stderr);
-    const buf = await waitForQr(qrPath, 120000, 1000, before); // ждём mtime > before
+    const buf = await waitForStableQr(qrPath, 120000, 500, before);
     if (buf) return bot.sendPhoto(msg.chat.id, buf, { caption: 'Свежий QR' });
     bot.sendMessage(msg.chat.id, 'Не удалось получить свежий QR за 120 сек. Проверьте логи WA-бота.');
   });
@@ -167,10 +191,12 @@ bot.onText(/\/full_reset/, async (msg) => {
   } else {
     bot.sendMessage(msg.chat.id, 'Папка LynxSession не найдена. Перезапускаю WhatsApp-бота...');
   }
+  const qrPath = path.join(__dirname, 'qr.png');
+  try { if (fs.existsSync(qrPath)) fs.unlinkSync(qrPath); } catch {}
   exec(`pm2 restart ${WHATSAPP_PM2_NAME}`, async (err, stdout, stderr) => {
     if (err) return bot.sendMessage(msg.chat.id, 'Ошибка при перезапуске WhatsApp-бота: ' + stderr);
-    const qrPath = path.join(__dirname, 'qr.png');
-    const buf = await waitForQr(qrPath, 120000, 1000); // ждать до 120 секунд
+    const before = Date.now();
+    const buf = await waitForStableQr(qrPath, 120000, 500, before);
     if (buf) {
       bot.sendPhoto(msg.chat.id, buf, { caption: 'Свежий QR' });
     } else {
@@ -239,5 +265,5 @@ bot.onText(/\/system_stats/, (msg) => {
 // Справка
 bot.onText(/\/(start|help)/, (msg) => {
   if (!onlyOwner(msg)) return;
-  bot.sendMessage(msg.chat.id, `Привет! Я бот для управления WhatsApp-ботом.\n\nДоступные команды:\n/get_qr — получить QR-код\n/reset_session — сбросить сессию (удалить LynxSession)\n/restart_whatsapp — перезапустить WhatsApp-бота\n/start_whatsapp — запустить WhatsApp-бота\n/stop_whatsapp — остановить WhatsApp-бота\n/status — статус WhatsApp-бота\n/logs — последние логи WhatsApp-бота\n/update_code — git pull\n/npm_install — npm install\n/full_reset — полный сброс и получение QR-кода\n/help — список команд`);
+  bot.sendMessage(msg.chat.id, `Привет! Я бот для управления WhatsApp-ботом.\n\nДоступные команды:\n/get_qr — получить QR-код\n/new_qr — перезапуск WA и получение нового QR\n/reset_session — сбросить сессию (удалить LynxSession)\n/restart_whatsapp — перезапустить WhatsApp-бота\n/start_whatsapp — запустить WhatsApp-бота\n/stop_whatsapp — остановить WhatsApp-бота\n/status — статус WhatsApp-бота\n/logs — последние логи WhatsApp-бота\n/update_code — git pull\n/npm_install — npm install\n/full_reset — полный сброс и получение QR-кода\n/help — список команд`);
 }); 
