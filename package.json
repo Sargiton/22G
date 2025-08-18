@@ -44,7 +44,7 @@
     "@green-code/music-track-data": "^2.0.3",
     "@ibaraki-douji/pixivts": "^2.4.1",
     "@shineiichijo/marika": "^2.0.6",
-    "@whiskeysockets/baileys": "github:ds6/bails",
+    "@whiskeysockets/baileys": "^6.3.0",
     "@xct007/frieren-scraper": "^0.0.2",
     "ruhend-scraper": "^7.0.4",
     "acrcloud": "^1.4.0",
