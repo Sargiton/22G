@@ -28,12 +28,24 @@ function readQrBufferSafe(qrPath) {
   }
 }
 
-async function waitForQr(qrPath, timeoutMs = 90000, pollMs = 1000) {
+function getMtimeMs(filePath) {
+  try {
+    return fs.existsSync(filePath) ? fs.statSync(filePath).mtimeMs : 0;
+  } catch { return 0; }
+}
+
+async function waitForQr(qrPath, timeoutMs = 90000, pollMs = 1000, minMtimeMs = 0) {
   const start = Date.now();
   return new Promise((resolve) => {
     const tryOnce = () => {
-      const buf = readQrBufferSafe(qrPath);
-      if (buf) return resolve(buf);
+      try {
+        if (fs.existsSync(qrPath)) {
+          const s = fs.statSync(qrPath);
+          if (s.size > 0 && s.mtimeMs > minMtimeMs) {
+            return resolve(fs.readFileSync(qrPath));
+          }
+        }
+      } catch {}
       if (Date.now() - start >= timeoutMs) return resolve(null);
       setTimeout(tryOnce, pollMs);
     };
@@ -41,16 +53,33 @@ async function waitForQr(qrPath, timeoutMs = 90000, pollMs = 1000) {
   });
 }
 
-// Получить QR-код
+// Получить QR-код (показывает текущий, предупреждает если старый)
 bot.onText(/\/get_qr/, async (msg) => {
   if (!onlyOwner(msg)) return;
   const qrPath = path.join(__dirname, 'qr.png');
-  const buf = await waitForQr(qrPath, 10000, 800); // подождать до 10с, если файл появляется с задержкой
+  const mtime = getMtimeMs(qrPath);
+  const buf = readQrBufferSafe(qrPath) || await waitForQr(qrPath, 10000, 800);
   if (buf) {
-    bot.sendPhoto(msg.chat.id, buf, { caption: 'QR' });
+    const ageSec = mtime ? Math.round((Date.now() - mtime) / 1000) : null;
+    const caption = ageSec != null ? `QR (возраст ~${ageSec} сек)` : 'QR';
+    bot.sendPhoto(msg.chat.id, buf, { caption: caption + (ageSec > 90 ? ' — возможно устарел, используйте /new_qr' : '') });
   } else {
-    bot.sendMessage(msg.chat.id, 'QR ещё не готов. Попробуйте /full_reset для генерации нового QR.');
+    bot.sendMessage(msg.chat.id, 'QR ещё не готов. Используйте /new_qr для генерации свежего.');
   }
+});
+
+// Сгенерировать свежий QR: перезапуск WA и ожидание нового файла
+bot.onText(/\/new_qr/, async (msg) => {
+  if (!onlyOwner(msg)) return;
+  const qrPath = path.join(__dirname, 'qr.png');
+  const before = getMtimeMs(qrPath);
+  bot.sendMessage(msg.chat.id, 'Перезапускаю WhatsApp-бота и жду новый QR...');
+  exec(`pm2 restart ${WHATSAPP_PM2_NAME}`, async (err, stdout, stderr) => {
+    if (err) return bot.sendMessage(msg.chat.id, 'Ошибка перезапуска: ' + stderr);
+    const buf = await waitForQr(qrPath, 120000, 1000, before); // ждём mtime > before
+    if (buf) return bot.sendPhoto(msg.chat.id, buf, { caption: 'Свежий QR' });
+    bot.sendMessage(msg.chat.id, 'Не удалось получить свежий QR за 120 сек. Проверьте логи WA-бота.');
+  });
 });
 
 // Сбросить сессию
